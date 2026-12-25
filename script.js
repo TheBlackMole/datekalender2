@@ -33,13 +33,15 @@ const CONFIG = {
   //   ort: "spanien"     -> du besuchst sie
   //        "deutschland" -> sie kommt nach Deutschland
   //        ""            -> egal / noch offen
+  //   uhrzeit (optional): Ankunftszeit, z. B. "14:30". Countdown und Truhe richten sich danach.
+  //            Ohne Angabe zählt der Countdown bis 12:00 Uhr, und die Truhe öffnet sich um Mitternacht.
   //   t, text (optional): eigener Titel / Text für die Truhe, sonst wird ein passender gewählt
   // Beispiele:
   //   { datum: "2026-12-23", ort: "deutschland" },
   //   { datum: "2027-03-05", ort: "spanien", text: "Wir fahren ans Meer!" },
   // Zum Testen ohne Eintragen: index.html?vorschau=1&besuch=2027-02-20
   besuche: [
-
+    { datum: "2027-01-02", ort: "spanien", uhrzeit: "08:40" },
   ]
 };
 
@@ -116,7 +118,7 @@ const DATES = [
 /* Texte für Besuchs-Truhen (werden der Reihe nach verwendet, wenn kein eigener Text gesetzt ist) */
 const BESUCH_TEXTE = {
   spanien: [
-    { t:"Besuch in Spanien", text:"Ich komme zu dir! Diesmal bist du die Reiseführerin: Zeig mir deine Lieblingsorte, dein Lieblingscafé und alles, was du mir bisher nur am Telefon beschrieben hast." },
+    { t:"Besuch in Spanien", text:"Ich komme nach Spananien! Also zumindest wenn der Ryanairgott es so will... heißt: wir sehen uns endlich wieder, yaaaaay :)" },
     { t:"Wieder in Spanien", text:"Ich bin wieder da! Diesmal suchen wir uns etwas aus, das wir beide noch nie gemacht haben, und probieren es zusammen aus." },
     { t:"Spanien, Teil 3", text:"Heute kein großes Programm: nur wir zwei, gutes Essen und ein Sonnenuntergang." }
   ],
@@ -195,7 +197,7 @@ const parseDate = (s, time="00:00") => { const [y,m,d]=s.split("-").map(Number);
 const fmt = s => parseDate(s).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"});
 const fmtLong = s => parseDate(s).toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
 // freigeschaltet = Datum erreicht; geöffnet = jemand hat die Truhe tatsächlich aufgemacht
-const isUnlocked = item => PREVIEW || now() >= parseDate(item.d);
+const isUnlocked = item => PREVIEW || now() >= parseDate(item.d, item.zeit || "00:00");
 const isOpened = item => PREVIEW || geoeffnet.has(item.d);
 const daysUntil = s => Math.ceil((parseDate(s) - now()) / 864e5);
 const store = {
@@ -211,7 +213,7 @@ BESUCHE.forEach(b=>{
   const ort = BESUCH_TEXTE[b.ort] ? b.ort : "";
   const pool = BESUCH_TEXTE[ort], k = zaehler[ort] = (zaehler[ort] ?? -1) + 1;
   const vorlage = pool[Math.min(k, pool.length-1)];
-  DATES.push({ d:b.datum, icon:ort==="spanien" ? "map" : "house", bonus:true, ort,
+  DATES.push({ d:b.datum, zeit:b.uhrzeit, icon:ort==="spanien" ? "map" : "house", bonus:true, ort,
     t: b.t || vorlage.t, text: b.text || vorlage.text, need: b.need || BESUCH_NEED[ort], prep: b.prep || BESUCH_PREP[ort], vorlauf: b.vorlauf ?? BESUCH_VORLAUF[ort] });
 });
 DATES.sort((a,b)=>a.d.localeCompare(b.d));
@@ -254,8 +256,8 @@ let planung = new Set(store.get("unsere-welt-planung", []));
    Countdown & XP
    ========================================================= */
 function treffen(){
-  return [...BESUCHE.map(b=>({s:b.datum, ort:b.ort})), {s:CONFIG.rueckkehr, final:true}]
-    .map(x=>Object.assign(x, {t:parseDate(x.s, CONFIG.uhrzeit)})).sort((a,b)=>a.t-b.t);
+  return [...BESUCHE.map(b=>({s:b.datum, ort:b.ort, zeit:b.uhrzeit})), {s:CONFIG.rueckkehr, final:true}]
+    .map(x=>Object.assign(x, {t:parseDate(x.s, x.zeit || CONFIG.uhrzeit)})).sort((a,b)=>a.t-b.t);
 }
 function nextReunion(){
   const n = now(), list = treffen();
@@ -270,7 +272,7 @@ function tick(){
   $("#cdM").textContent = String(m).padStart(2,"0");
   $("#cdS").textContent = String(s).padStart(2,"0");
   const was = r.final ? "Deine Rückkehr" : r.ort==="spanien" ? "Ich komme zu dir" : r.ort==="deutschland" ? "Du kommst nach Hause" : "Nächstes Treffen";
-  $("#cdDate").textContent = `${was} · ${fmtLong(r.s)}`;
+  $("#cdDate").textContent = `${was} · ${fmtLong(r.s)}${r.zeit ? ", " + r.zeit + " Uhr" : ""}`;
   $("#cdLabel").textContent = diff === 0 ? "Endlich wieder zusammen!" : "Noch";
 }
 function xp(){
@@ -299,7 +301,7 @@ function renderGrid(){
     const b = document.createElement("button");
     b.className = "slot" + (frei ? "" : " locked") + (bereit ? " ready" : "") + (item.finale ? " finale" : "") + (item.bonus ? " bonus" : "");
     b.innerHTML = `
-      ${done ? `<span class="badge">✓</span>` : bereit ? `<span class="badge ready">!</span>` : !frei ? `<span class="badge lock">${daysUntil(item.d)}T</span>` : ""}
+      ${done ? `<span class="badge">✓</span>` : bereit ? `<span class="badge ready">!</span>` : !frei ? `<span class="badge lock">${daysUntil(item.d) > 0 ? daysUntil(item.d) + "T" : "HEUTE"}</span>` : ""}
       <span class="ep">${item.label}</span>
       ${sprite(offen ? "chestOpen" : "chest")}
       <span class="title">${offen ? item.t : bereit ? "Öffnen!" : "???"}</span>
@@ -326,7 +328,7 @@ function openModal(i){
       <div class="locked-msg">
         <div style="width:96px;margin:0 auto">${sprite("chest")}</div>
         <div class="big">VERSCHLOSSEN</div>
-        <p>Diese Truhe öffnet sich am ${fmtLong(item.d)}.<br>Noch ${n} ${n===1?"Tag":"Tage"} Geduld.</p>
+        <p>Diese Truhe öffnet sich am ${fmtLong(item.d)}${item.zeit ? " um " + item.zeit + " Uhr" : ""}.<br>${n > 0 ? `Noch ${n} ${n===1?"Tag":"Tage"} Geduld.` : "Heute ist es so weit, nur noch ein paar Stunden!"}</p>
       </div>
       <div class="actions"><button class="btn" data-close>Zurück</button></div>`;
   } else {
